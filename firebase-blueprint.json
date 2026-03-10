@@ -1,0 +1,57 @@
+{
+  "entities": {
+    "Store": {
+      "title": "Store",
+      "description": "A store in the network",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Name of the store" },
+        "location": { "type": "string", "description": "Physical location" }
+      },
+      "required": ["name"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "A payment record",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "description": "ID of the store" },
+        "storeName": { "type": "string", "description": "Name of the store at time of payment" },
+        "amountVES": { "type": "number", "description": "Amount in Bolivares" },
+        "amountUSD": { "type": "number", "description": "Amount in USD" },
+        "exchangeRate": { "type": "number", "description": "Exchange rate used" },
+        "paymentMethod": { "type": "string", "enum": ["Zelle", "Transferencia", "USD", "Bolivares"], "description": "Method of payment" },
+        "date": { "type": "string", "format": "date-time", "description": "Date of payment" },
+        "description": { "type": "string", "description": "Payment notes" },
+        "createdBy": { "type": "string", "description": "User UID who created the record" }
+      },
+      "required": ["storeId", "amountUSD", "paymentMethod", "date"]
+    },
+    "ExchangeRate": {
+      "title": "ExchangeRate",
+      "description": "Daily exchange rate VES/USD",
+      "type": "object",
+      "properties": {
+        "rate": { "type": "number", "description": "Rate value" },
+        "date": { "type": "string", "format": "date-time", "description": "Date of the rate" }
+      },
+      "required": ["rate", "date"]
+    },
+    "User": {
+      "title": "User",
+      "description": "User profile and role",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "manager"] }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/stores": { "schema": "Store", "description": "Collection of stores" },
+    "/payments": { "schema": "Payment", "description": "Collection of payment records" },
+    "/exchangeRates": { "schema": "ExchangeRate", "description": "Daily exchange rates" },
+    "/users": { "schema": "User", "description": "User profiles and roles" }
+  }
+}
