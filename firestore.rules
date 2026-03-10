@@ -13,7 +13,7 @@ service cloud.firestore {
     
     function isAdmin() {
       return isAuthenticated() && 
-        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        ((exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
          (request.auth.token.email == "ojeda.pedro2302@gmail.com" && request.auth.token.email_verified == true));
     }
 
@@ -21,12 +21,13 @@ service cloud.firestore {
       return data.storeId is string &&
              data.amountUSD is number &&
              data.paymentMethod in ['Zelle', 'Transferencia', 'USD', 'Bolivares'] &&
-             data.date is string;
+             data.date is string &&
+             data.createdBy == request.auth.uid;
     }
 
     // Rules
     match /users/{userId} {
-      allow read: if isAuthenticated();
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
       allow write: if isAdmin();
     }
 

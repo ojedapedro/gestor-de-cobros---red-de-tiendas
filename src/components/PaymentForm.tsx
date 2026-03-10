@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { db, auth } from '../firebase';
+import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { collection, addDoc, query, orderBy, limit, getDocs } from 'firebase/firestore';
 import { Store, ExchangeRate, PaymentMethod } from '../types';
 import { Save, Loader2 } from 'lucide-react';
@@ -37,6 +37,7 @@ export const PaymentForm: React.FC<Props> = ({ stores, onSuccess }) => {
     if (!formData.storeId || !formData.amount || !auth.currentUser) return;
 
     setLoading(true);
+    const path = 'payments';
     try {
       const amount = parseFloat(formData.amount);
       const store = stores.find(s => s.id === formData.storeId);
@@ -52,7 +53,7 @@ export const PaymentForm: React.FC<Props> = ({ stores, onSuccess }) => {
         amountUSD = exchangeRate > 0 ? amount / exchangeRate : 0;
       }
 
-      await addDoc(collection(db, 'payments'), {
+      await addDoc(collection(db, path), {
         storeId: formData.storeId,
         storeName: store?.name || 'Unknown',
         amountUSD,
@@ -74,7 +75,7 @@ export const PaymentForm: React.FC<Props> = ({ stores, onSuccess }) => {
       });
       onSuccess();
     } catch (error) {
-      console.error('Error saving payment:', error);
+      handleFirestoreError(error, OperationType.CREATE, path);
     } finally {
       setLoading(false);
     }

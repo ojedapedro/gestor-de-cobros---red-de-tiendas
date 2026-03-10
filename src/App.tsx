@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { auth, db, logout } from './firebase';
+import React, { useState, useEffect, useMemo, Component, ErrorInfo, ReactNode } from 'react';
+import { auth, db, logout, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, onSnapshot, query, orderBy, addDoc, doc, getDoc } from 'firebase/firestore';
 import { Store, Payment, ExchangeRate, DashboardStats, UserProfile } from './types';
@@ -9,11 +9,68 @@ import { PaymentForm } from './components/PaymentForm';
 import { PaymentList } from './components/PaymentList';
 import { 
   LayoutDashboard, PlusCircle, History, Settings, LogOut, 
-  Store as StoreIcon, TrendingUp, Menu, X, AlertCircle
+  Store as StoreIcon, TrendingUp, Menu, X, AlertCircle, RefreshCw
 } from 'lucide-react';
 import { format } from 'date-fns';
 
-export default function App() {
+// Error Boundary Component
+interface ErrorBoundaryProps {
+  children: ReactNode;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+class ErrorBoundary extends React.Component<any, any> {
+  state: ErrorBoundaryState = { hasError: false, error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error("ErrorBoundary caught an error", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      let errorMessage = "Ocurrió un error inesperado.";
+      try {
+        const parsed = JSON.parse(this.state.error?.message || "");
+        if (parsed.error && parsed.error.includes("Missing or insufficient permissions")) {
+          errorMessage = "No tienes permisos suficientes para realizar esta acción o ver estos datos.";
+        }
+      } catch (e) {
+        // Not a JSON error
+      }
+
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+          <div className="max-w-md w-full bg-white p-8 rounded-3xl shadow-xl border border-red-100 text-center space-y-6">
+            <div className="p-4 bg-red-50 rounded-2xl inline-block">
+              <AlertCircle className="w-12 h-12 text-red-600" />
+            </div>
+            <h2 className="text-2xl font-bold text-slate-900">¡Ups! Algo salió mal</h2>
+            <p className="text-slate-600">{errorMessage}</p>
+            <button 
+              onClick={() => window.location.reload()}
+              className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-blue-600 text-white font-semibold rounded-2xl hover:bg-blue-700 transition-all"
+            >
+              <RefreshCw className="w-5 h-5" />
+              Recargar Aplicación
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (this as any).props.children;
+  }
+}
+
+function AppContent() {
   const [user, setUser] = useState(auth.currentUser);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,13 +88,16 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       if (u) {
-        // Fetch user profile
-        const userDoc = await getDoc(doc(db, 'users', u.uid));
-        if (userDoc.exists()) {
-          setUserProfile({ uid: u.uid, ...userDoc.data() } as UserProfile);
-        } else {
-          // Default role for first user or if not exists
-          setUserProfile({ uid: u.uid, email: u.email || '', role: 'admin' });
+        const path = `users/${u.uid}`;
+        try {
+          const userDoc = await getDoc(doc(db, 'users', u.uid));
+          if (userDoc.exists()) {
+            setUserProfile({ uid: u.uid, ...userDoc.data() } as UserProfile);
+          } else {
+            setUserProfile({ uid: u.uid, email: u.email || '', role: 'admin' });
+          }
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, path);
         }
       }
       setLoading(false);
@@ -50,14 +110,20 @@ export default function App() {
 
     const unsubStores = onSnapshot(collection(db, 'stores'), (snap) => {
       setStores(snap.docs.map(d => ({ id: d.id, ...d.data() } as Store)));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'stores');
     });
 
     const unsubPayments = onSnapshot(query(collection(db, 'payments'), orderBy('date', 'desc')), (snap) => {
       setPayments(snap.docs.map(d => ({ id: d.id, ...d.data() } as Payment)));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'payments');
     });
 
     const unsubRates = onSnapshot(query(collection(db, 'exchangeRates'), orderBy('date', 'desc')), (snap) => {
       setRates(snap.docs.map(d => ({ id: d.id, ...d.data() } as ExchangeRate)));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'exchangeRates');
     });
 
     return () => {
@@ -95,19 +161,29 @@ export default function App() {
   const handleAddStore = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStoreName) return;
-    await addDoc(collection(db, 'stores'), { name: newStoreName });
-    setNewStoreName('');
+    const path = 'stores';
+    try {
+      await addDoc(collection(db, path), { name: newStoreName });
+      setNewStoreName('');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
   };
 
   const handleAddRate = async (e: React.FormEvent) => {
     e.preventDefault();
     const rate = parseFloat(newRate);
     if (isNaN(rate)) return;
-    await addDoc(collection(db, 'exchangeRates'), { 
-      rate, 
-      date: new Date().toISOString() 
-    });
-    setNewRate('');
+    const path = 'exchangeRates';
+    try {
+      await addDoc(collection(db, path), { 
+        rate, 
+        date: new Date().toISOString() 
+      });
+      setNewRate('');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
   };
 
   if (loading) {
@@ -307,5 +383,13 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
   );
 }
